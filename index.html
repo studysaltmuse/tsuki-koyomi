@@ -59,6 +59,8 @@ h1{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-siz
 .day.sel{border-color:var(--gold);background:rgba(227,185,89,.14)}
 .day.today .d{background:var(--shu);color:#fff;border-radius:999px;padding:0 8px;font-weight:700}
 .day .seen{font-size:10px;color:var(--gold);line-height:1}
+.day .sekki{font-size:10px;color:#9fc0f0;line-height:1.2}
+.btn:disabled{opacity:.45;cursor:not-allowed}
 .day.blank{background:none;border:none;cursor:default}
 .legend{color:var(--muted);font-size:13px;margin:12px 0 0}
 h2.sec{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:21px;margin:0 0 10px;letter-spacing:.05em}
@@ -124,7 +126,7 @@ footer{color:var(--muted);font-size:13px;margin-top:28px;text-align:center}
   </div>
   <div class="dow" aria-hidden="true"><span>日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span>土</span></div>
   <div class="grid" id="grid"></div>
-  <p class="legend">数字の下は月齢（正午ごろの値）。金色の印は「見た」と記録した日。矢印キーで日を移れます。</p>
+  <p class="legend">数字の下は月齢（正午ごろの値）。青い字は二十四節気、金色の印は「見た」と記録した日。矢印キーで日を移れます。</p>
  </section>
 </div>
 <div class="lower">
@@ -138,7 +140,7 @@ footer{color:var(--muted);font-size:13px;margin-top:28px;text-align:center}
  <section class="panel" aria-label="今年の満月">
   <h2 class="sec" id="fullTitle">今年の満月</h2>
   <ul class="fulllist" id="fullList"></ul>
-  <p class="legend">満月の日付は日本時間のおおよその日。月齢は平均朔望月からの近似です。</p>
+  <p class="legend">満月の日付は日本時間のおおよその日。月齢・節気・月の出入りは近似計算の目安です。</p>
  </section>
 </div>
 <footer>月の暦帖 — Museの工房 ・ 月齢は既知の新月からの平均朔望月（29.530589日）で近似しています</footer>
@@ -209,6 +211,29 @@ function noon(d){const x=new Date(d);x.setHours(12,0,0,0);return x;}
 function nextEvent(from,targetAge){ // days until moon age == targetAge
  const a=moonAge(from);let diff=(targetAge-a)%SYNODIC;if(diff<0)diff+=SYNODIC;return diff;
 }
+const SEKKI=["春分","清明","穀雨","立夏","小満","芒種","夏至","小暑","大暑","立秋","処暑","白露","秋分","寒露","霜降","立冬","小雪","大雪","冬至","小寒","大寒","立春","雨水","啓蟄"];
+function solarLon(date){ // approximate ecliptic longitude of the sun (Meeus low-precision), degrees 0..360
+ const T=((date.getTime()-Date.UTC(2000,0,1,12))/DAY)/36525;
+ const L0=280.46646+36000.76983*T, M=(357.52911+35999.05029*T)*Math.PI/180;
+ const C=(1.914602-0.004817*T)*Math.sin(M)+0.019993*Math.sin(2*M)+0.000289*Math.sin(3*M);
+ let lon=(L0+C)%360; if(lon<0)lon+=360; return lon;
+}
+function sekkiIndex(date){return Math.floor(solarLon(date)/15)%24;}
+function sekkiOnDay(date){ // sekki name if the sun crosses a 15-degree boundary during this local calendar day
+ const start=new Date(date.getFullYear(),date.getMonth(),date.getDate());
+ const a=sekkiIndex(start), b=sekkiIndex(new Date(start.getTime()+DAY-60000));
+ return b!==a?SEKKI[b]:null;
+}
+function nextSekki(from){
+ const cur=sekkiIndex(from);
+ for(let i=1;i<=20;i++){const d=new Date(noon(from).getTime()+i*DAY);const name=sekkiOnDay(d);if(name)return{name,date:d,days:i};}
+ return{name:SEKKI[(cur+1)%24],date:from,days:0};
+}
+function fmtClock(hours){let h=((hours%24)+24)%24;const hh=Math.floor(h),mm=Math.round((h-hh)*60);return `${hh}:${String(mm===60?0:mm).padStart(2,"0")}`;}
+function moonTimes(age){ // rough guide: new moon rises ~6:00, delays ~50min per day of age
+ const rise=6+age*(24.84/SYNODIC);
+ return{rise:fmtClock(rise),transit:fmtClock(rise+6.2),set:fmtClock(rise+12.4)};
+}
 // storage
 const LS_KEY="tsuki-koyomi-v1";
 let seen={};
@@ -241,12 +266,17 @@ function render(){
  const toFull=nextEvent(selected,SYNODIC/2),toNew=nextEvent(selected,0);
  $("stDist").textContent=toFull<0.5?"今夜":`あと${Math.ceil(toFull)}日`;
  const fullDate=new Date(selected.getTime()+toFull*DAY),newDate=new Date(selected.getTime()+toNew*DAY);
+ const sek=nextSekki(selected), mt=moonTimes(age);
  $("nextBox").innerHTML=
   `<div>次の満月 <b>${fmtDate(fullDate)}</b>${toFull<0.5?"（今夜）":`（あと${Math.ceil(toFull)}日）`}</div>`+
-  `<div>次の新月 <b>${fmtDate(newDate)}</b>${toNew<0.5?"（今夜）":`（あと${Math.ceil(toNew)}日）`}</div>`;
+  `<div>次の新月 <b>${fmtDate(newDate)}</b>${toNew<0.5?"（今夜）":`（あと${Math.ceil(toNew)}日）`}</div>`+
+  `<div>いまの節気 <b>${SEKKI[sekkiIndex(selected)]}</b> ／ 次は ${sek.name}（${sek.date.getMonth()+1}月${sek.date.getDate()}日ごろ）</div>`+
+  `<div>月の出 <b>${mt.rise}</b>ごろ ・ 南中 <b>${mt.transit}</b>ごろ ・ 月の入り <b>${mt.set}</b>ごろ</div>`;
  const k=keyOf(selected),isSeen=k in seen;
  const sb=$("seenBtn");sb.setAttribute("aria-pressed",String(isSeen));
- sb.textContent=isSeen?"見た ✓（取り消す）":"この月を見た";
+ const isFuture=k>keyOf(new Date());
+ sb.disabled=isFuture&&!isSeen;
+ sb.textContent=isFuture&&!isSeen?"未来の月はまだ見られません":isSeen?"見た ✓（取り消す）":"この月を見た";
  $("dateInput").value=k;
  renderCalendar();renderRecord();renderFullList();
 }
@@ -258,9 +288,10 @@ function renderCalendar(){
  for(let i=0;i<first.getDay();i++)html+=`<span class="day blank" aria-hidden="true"></span>`;
  for(let d=1;d<=days;d++){
   const date=noon(new Date(viewY,viewM,d)),age=moonAge(date),k=keyOf(date);
-  html+=`<button class="day${k===selKey?" sel":""}${k===todayKey?" today":""}" data-date="${k}" aria-label="${viewM+1}月${d}日 ${phaseName(age)} 月齢${age.toFixed(1)}${k in seen?" 観測済み":""}">`+
+  const sk=sekkiOnDay(date);
+  html+=`<button class="day${k===selKey?" sel":""}${k===todayKey?" today":""}" data-date="${k}" aria-label="${viewM+1}月${d}日 ${phaseName(age)} 月齢${age.toFixed(1)}${sk?" "+sk:""}${k in seen?" 観測済み":""}">`+
    moonSVG(age/SYNODIC,34,"#e9dfc4","#232c4f")+
-   `<span class="d">${d}</span><span class="age">${age.toFixed(1)}</span>${k in seen?'<span class="seen">見た</span>':""}</button>`;
+   `<span class="d">${d}</span><span class="age">${age.toFixed(1)}</span>${sk?`<span class="sekki">${sk}</span>`:""}${k in seen?'<span class="seen">見た</span>':""}</button>`;
  }
  $("grid").innerHTML=html;
  for(const b of $("grid").querySelectorAll(".day[data-date]")){
@@ -277,7 +308,14 @@ function renderRecord(){
  $("titleLine").innerHTML=`称号 <b>${title}</b> — 八つの姿のうち ${got.size} / 8`;
  $("progBar").style.width=(got.size/8*100)+"%";
  const total=Object.keys(seen).length;
- $("recordNote").textContent=total?`これまでに ${total} 日の月を記録しました。`:"まだ記録がありません。今夜の月を見たら「この月を見た」を押してください。";
+ if(!total){$("recordNote").textContent="まだ記録がありません。今夜の月を見たら「この月を見た」を押してください。";}
+ else{
+  const today=noon(new Date());
+  let streak=0;let cursor=(keyOf(today) in seen)?today:new Date(today.getTime()-DAY);
+  while(keyOf(cursor) in seen){streak++;cursor=new Date(cursor.getTime()-DAY);}
+  let recent=0;for(let i=0;i<30;i++)if(keyOf(new Date(today.getTime()-i*DAY)) in seen)recent++;
+  $("recordNote").textContent=`これまでに ${total} 日の月を記録。直近30日で ${recent} 日${streak?`、いま ${streak} 日連続で見ています`:""}。`;
+ }
 }
 function renderFullList(){
  const y=selected.getFullYear();
@@ -300,13 +338,15 @@ $("dateInput").addEventListener("change",e=>{
 });
 $("seenBtn").addEventListener("click",()=>{
  const k=keyOf(selected);
+ if(k>keyOf(new Date())&&!(k in seen)){toast("未来の月はまだ記録できません");return;}
  if(k in seen){delete seen[k];if(save())toast("記録を取り消しました");}
  else{seen[k]=phaseIndex(moonAge(selected));if(save())toast(`${phaseName(moonAge(selected))}を記録しました`);}
  render();
 });
 $("copyBtn").addEventListener("click",async()=>{
  const age=moonAge(selected);
- const text=`${fmtDate(selected)}の月：${phaseName(age)}（月齢${age.toFixed(1)}・輝面比${Math.round(illum(age)*100)}%）— 月の暦帖`;
+ const mt=moonTimes(age);
+ const text=`${fmtDate(selected)}の月：${phaseName(age)}（月齢${age.toFixed(1)}・輝面比${Math.round(illum(age)*100)}%・${SEKKI[sekkiIndex(selected)]}）月の出${mt.rise}ごろ — 月の暦帖`;
  try{await navigator.clipboard.writeText(text);toast("コピーしました");}
  catch(e){toast("コピーできませんでした");}
 });
