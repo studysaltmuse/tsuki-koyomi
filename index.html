@@ -334,9 +334,15 @@ function renderRecord(){
  }
  renderNextPhase(got);
 }
-function nextPhaseDate(i,from){ // first date >= from whose noon phase bucket is i (within one lunation)
- for(let n=0;n<40;n++){const d=new Date(from.getTime()+n*DAY);if(phaseIndex(moonAge(d))===i)return d;}
- return null;
+function nextPhaseDate(i,from){ // date >= from closest to the exact phase age, so 満月/新月 agree with the next-event dates
+ const rep=(i/8)*SYNODIC;let best=null,bestDiff=1e9;
+ for(let n=0;n<40;n++){
+  const d=new Date(from.getTime()+n*DAY);
+  if(phaseIndex(moonAge(d))!==i){if(best)break;continue;}
+  let diff=Math.abs(moonAge(d)-rep);diff=Math.min(diff,SYNODIC-diff);
+  if(diff<bestDiff){bestDiff=diff;best=d;}
+ }
+ return best;
 }
 function renderNextPhase(got){
  const box=$("nextPhase");
