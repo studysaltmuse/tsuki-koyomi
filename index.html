@@ -82,6 +82,19 @@ h2.sec{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:21px;margi
 .fulllist{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;font-variant-numeric:tabular-nums}
 .fulllist li{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:5px 2px;font-size:15px}
 .fulllist .nm{color:var(--muted);font-size:13px}
+.notebox{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.notebox[hidden]{display:none}
+.notebox p{margin:0 0 8px;color:var(--muted);font-size:14px}
+.skyrow{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.skybtn{min-height:48px;background:rgba(13,18,38,.55);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 16px}
+.skybtn[aria-pressed="true"]{background:var(--gold);color:var(--gold-ink);border-color:var(--gold);font-weight:700}
+.memrow{display:flex;gap:8px;flex-wrap:wrap}
+.memrow input{flex:1 1 220px;min-height:48px;font-size:16px;background:rgba(13,18,38,.6);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 16px}
+.diary{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:6px}
+.diary button{width:100%;text-align:left;background:rgba(13,18,38,.5);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-m);padding:10px 14px;min-height:48px}
+.diary button:hover{border-color:var(--gold)}
+.diary .dmeta{color:var(--gold);font-variant-numeric:tabular-nums}
+.diary .dmemo{display:block;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
 input[type=date]{background:rgba(13,18,38,.6);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-height:44px;font-size:16px;color-scheme:dark}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);background:var(--paper);color:#241f10;padding:10px 20px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease;box-shadow:var(--shadow);font-weight:600;max-width:92vw;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
@@ -117,6 +130,19 @@ footer{color:var(--muted);font-size:13px;margin-top:28px;text-align:center}
    <button class="btn" id="copyBtn">今夜の月をコピー</button>
    <button class="btn" id="pngBtn">暦の絵を保存</button>
   </div>
+  <div class="notebox" id="noteBox" hidden>
+   <p>その夜の空と、ひとこと（記録した日に残ります）</p>
+   <div class="skyrow" role="group" aria-label="空の様子">
+    <button class="skybtn" data-sky="晴れ" aria-pressed="false">晴れ</button>
+    <button class="skybtn" data-sky="雲間" aria-pressed="false">雲間</button>
+    <button class="skybtn" data-sky="曇り" aria-pressed="false">曇り</button>
+   </div>
+   <div class="memrow">
+    <label for="memoInput" style="align-self:center;color:var(--muted)">ひとこと</label>
+    <input id="memoInput" type="text" maxlength="80" placeholder="例: 屋上から、雲の切れ間に">
+    <button class="btn" id="memoSave">メモを残す</button>
+   </div>
+  </div>
   <div class="row">
    <label for="dateInput" style="align-self:center;color:var(--muted)">日付で開く</label>
    <input type="date" id="dateInput">
@@ -142,6 +168,7 @@ footer{color:var(--muted);font-size:13px;margin-top:28px;text-align:center}
   <div class="bar" aria-hidden="true"><i id="progBar"></i></div>
   <p class="legend" id="recordNote"></p>
   <div class="nextphase" id="nextPhase"></div>
+  <ul class="diary" id="diary" aria-label="最近の観測日記"></ul>
  </section>
  <section class="panel" aria-label="今年の満月">
   <h2 class="sec" id="fullTitle">今年の満月</h2>
@@ -242,7 +269,8 @@ function moonTimes(age){ // rough guide: new moon rises ~6:00, delays ~50min per
 }
 // storage
 const LS_KEY="tsuki-koyomi-v1";
-let seen={};
+let seen={};let notes={};
+const SKIES=["晴れ","雲間","曇り"];
 try{
  const raw=JSON.parse(localStorage.getItem(LS_KEY)||"{}");
  if(raw&&typeof raw==="object"&&raw.seen&&typeof raw.seen==="object"){
@@ -253,10 +281,21 @@ try{
    if(d.getFullYear()!==+m[1]||d.getMonth()!==+m[2]-1||d.getDate()!==+m[3])continue;
    seen[k]=phaseIndex(moonAge(noon(d))); // stored phase is recomputed so the collection cannot drift from the date
   }
+  if(raw.notes&&typeof raw.notes==="object"){
+   for(const k of Object.keys(raw.notes)){
+    const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(k);if(!m||k>todayK)continue;
+    const d=new Date(+m[1],+m[2]-1,+m[3]);
+    if(d.getFullYear()!==+m[1]||d.getMonth()!==+m[2]-1||d.getDate()!==+m[3])continue;
+    const n=raw.notes[k];if(!n||typeof n!=="object")continue;
+    const sky=SKIES.includes(n.sky)?n.sky:"";
+    const memo=typeof n.memo==="string"?n.memo.trim().slice(0,80):"";
+    if(sky||memo)notes[k]={sky,memo};
+   }
+  }
  }
-}catch(e){seen={};}
+}catch(e){seen={};notes={};}
 function save(){
- try{localStorage.setItem(LS_KEY,JSON.stringify({seen}));return true;}
+ try{localStorage.setItem(LS_KEY,JSON.stringify({seen,notes}));return true;}
  catch(e){toast("記録を保存できませんでした（保存容量を確認してください）");return false;}
 }
 let toastTimer=null;
@@ -292,6 +331,12 @@ function render(){
  sb.disabled=isFuture&&!isSeen;
  sb.textContent=isFuture&&!isSeen?"未来の月はまだ見られません":isSeen?"見た ✓（取り消す）":"この月を見た";
  $("dateInput").value=k;
+ const nb=$("noteBox");nb.hidden=!isSeen;
+ if(isSeen){
+  const note=notes[k]||{sky:"",memo:""};
+  for(const b of nb.querySelectorAll(".skybtn"))b.setAttribute("aria-pressed",String(b.dataset.sky===note.sky));
+  if(document.activeElement!==$("memoInput"))$("memoInput").value=note.memo;
+ }
  $("copyBtn").textContent=k===keyOf(new Date())?"今夜の月をコピー":"この日の月をコピー";
  renderCalendar();renderRecord();renderFullList();
 }
@@ -331,6 +376,16 @@ function renderRecord(){
   while(keyOf(cursor) in seen){streak++;cursor=new Date(cursor.getTime()-DAY);}
   let recent=0;for(let i=0;i<30;i++)if(keyOf(new Date(today.getTime()-i*DAY)) in seen)recent++;
   $("recordNote").textContent=`これまでに ${total} 日の月を記録。直近30日で ${recent} 日${streak?`、いま ${streak} 日連続で見ています`:""}。`;
+ }
+ const diaryKeys=Object.keys(seen).sort().reverse().slice(0,10);
+ $("diary").innerHTML=diaryKeys.map(k=>{
+  const[y,m,d]=k.split("-").map(Number);const date=noon(new Date(y,m-1,d));
+  const note=notes[k]||{sky:"",memo:""};
+  const esc=t=>t.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  return `<li><button data-date="${k}" aria-label="${fmtDate(date)}を開く"><span class="dmeta">${fmtDate(date)}</span> ${phaseName(moonAge(date))}${note.sky?` ・ ${esc(note.sky)}`:""}${note.memo?`<span class="dmemo">${esc(note.memo)}</span>`:""}</button></li>`;
+ }).join("");
+ for(const b of $("diary").querySelectorAll("button[data-date]")){
+  b.addEventListener("click",()=>{const[y,m,d]=b.dataset.date.split("-").map(Number);selected=noon(new Date(y,m-1,d));viewY=y;viewM=m-1;render();window.scrollTo({top:0,behavior:"smooth"});});
  }
  renderNextPhase(got);
 }
@@ -383,14 +438,33 @@ $("dateInput").addEventListener("change",e=>{
 $("seenBtn").addEventListener("click",()=>{
  const k=keyOf(selected);
  if(k>keyOf(new Date())&&!(k in seen)){toast("未来の月はまだ記録できません");return;}
- if(k in seen){delete seen[k];if(save())toast("記録を取り消しました");}
- else{seen[k]=phaseIndex(moonAge(selected));if(save())toast(`${phaseName(moonAge(selected))}を記録しました`);}
+ if(k in seen){const prev=seen[k];delete seen[k];if(save())toast("記録を取り消しました（空とメモは残ります）");else seen[k]=prev;}
+ else{seen[k]=phaseIndex(moonAge(selected));if(save())toast(`${phaseName(moonAge(selected))}を記録しました`);else delete seen[k];}
  render();
+});
+function setNote(patch){
+ const k=keyOf(selected);if(!(k in seen))return false;
+ const prev=notes[k]?{...notes[k]}:null;
+ const next={sky:"",memo:"",...(notes[k]||{}),...patch};
+ if(next.sky||next.memo)notes[k]=next;else delete notes[k];
+ const ok=save();if(!ok){if(prev)notes[k]=prev;else delete notes[k];}
+ render();return ok;
+}
+for(const b of document.querySelectorAll(".skybtn")){
+ b.addEventListener("click",()=>{
+  const k=keyOf(selected);const cur=(notes[k]||{}).sky||"";
+  setNote({sky:cur===b.dataset.sky?"":b.dataset.sky});
+ });
+}
+$("memoSave").addEventListener("click",()=>{
+ if(setNote({memo:$("memoInput").value.trim().slice(0,80)}))toast("メモを残しました");
 });
 $("copyBtn").addEventListener("click",async()=>{
  const age=moonAge(selected);
  const mt=moonTimes(age);
- const text=`${fmtDate(selected)}の月：${phaseName(age)}（月齢${age.toFixed(1)}・輝面比${Math.round(illum(age)*100)}%・${SEKKI[sekkiIndex(selected)]}）月の出${mt.rise}ごろ — 月の暦帖`;
+ const note=notes[keyOf(selected)];
+ const noteText=note&&(note.sky||note.memo)?` 空は${note.sky||"未記録"}${note.memo?`「${note.memo}」`:""}。`:"";
+ const text=`${fmtDate(selected)}の月：${phaseName(age)}（月齢${age.toFixed(1)}・輝面比${Math.round(illum(age)*100)}%・${SEKKI[sekkiIndex(selected)]}）月の出${mt.rise}ごろ。${noteText} — 月の暦帖`;
  try{await navigator.clipboard.writeText(text);toast("コピーしました");}
  catch(e){toast("コピーできませんでした");}
 });
