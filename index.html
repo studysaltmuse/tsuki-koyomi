@@ -90,6 +90,17 @@ h2.sec{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:21px;margi
 .skybtn[aria-pressed="true"]{background:var(--gold);color:var(--gold-ink);border-color:var(--gold);font-weight:700}
 .memrow{display:flex;gap:8px;flex-wrap:wrap}
 .memrow input{flex:1 1 220px;min-height:48px;font-size:16px;background:rgba(13,18,38,.6);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 16px}
+.skystats{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+.skystats h3{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:17px;margin:0 0 8px;letter-spacing:.05em}
+.skybar{display:flex;height:18px;border-radius:999px;overflow:hidden;border:1px solid var(--line);background:rgba(13,18,38,.7)}
+.skybar i{display:block;height:100%}
+.skybar .s0{background:var(--gold)}.skybar .s1{background:#9fc0f0}.skybar .s2{background:#5b6486}
+.skylegend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0 0;font-size:14px;font-variant-numeric:tabular-nums}
+.skylegend .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.phasesky{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px;font-size:14px;font-variant-numeric:tabular-nums}
+.phasesky li{display:grid;grid-template-columns:5.5em 1fr auto;gap:10px;align-items:center}
+.phasesky .track{height:8px;background:rgba(13,18,38,.7);border-radius:999px;overflow:hidden}
+.phasesky .track i{display:block;height:100%;background:var(--gold);border-radius:999px}
 .diary{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:6px}
 .diary button{width:100%;text-align:left;background:rgba(13,18,38,.5);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-m);padding:10px 14px;min-height:48px}
 .diary button:hover{border-color:var(--gold)}
@@ -168,6 +179,7 @@ footer{color:var(--muted);font-size:13px;margin-top:28px;text-align:center}
   <div class="bar" aria-hidden="true"><i id="progBar"></i></div>
   <p class="legend" id="recordNote"></p>
   <div class="nextphase" id="nextPhase"></div>
+  <div class="skystats" id="skyStats" aria-label="空の集計"></div>
   <ul class="diary" id="diary" aria-label="最近の観測日記"></ul>
  </section>
  <section class="panel" aria-label="今年の満月">
@@ -359,6 +371,46 @@ function renderCalendar(){
  }
  if(restoreDayFocus){restoreDayFocus=false;const sel=$("grid").querySelector(".day.sel");if(sel)sel.focus({preventScroll:true});}
 }
+
+// 空の集計: 記録した日のうち空（晴れ/雲間/曇り）を残した日だけを数える
+function skyStats(seenMap,notesMap){
+ const counts=[0,0,0];let withSky=0;
+ const perPhase=PHASES.map(()=>({n:0,clear:0}));
+ for(const k of Object.keys(seenMap)){
+  const sky=(notesMap[k]||{}).sky;const idx=SKIES.indexOf(sky);
+  if(idx<0)continue;
+  counts[idx]++;withSky++;
+  const pi=seenMap[k];
+  if(Number.isInteger(pi)&&pi>=0&&pi<8){perPhase[pi].n++;if(idx===0)perPhase[pi].clear++;}
+ }
+ return {total:Object.keys(seenMap).length,withSky,counts,perPhase};
+}
+function renderSkyStats(){
+ const box=$("skyStats");const st=skyStats(seen,notes);
+ if(!st.withSky){
+  box.innerHTML=`<h3>空の集計</h3><p class="legend" style="margin:0">月を記録した日に空の様子（晴れ・雲間・曇り）も残すと、ここに割合と、姿ごとの晴れやすさが出ます。</p>`;
+  return;
+ }
+ const pct=n=>Math.round(n/st.withSky*100);
+ const bar=st.counts.map((n,i)=>n?`<i class="s${i}" style="width:${(n/st.withSky*100).toFixed(1)}%"></i>`:"").join("");
+ const legend=SKIES.map((name,i)=>`<span><span class="dot" style="background:${["var(--gold)","#9fc0f0","#5b6486"][i]}"></span>${name} ${st.counts[i]}日（${pct(st.counts[i])}%）</span>`).join("");
+ const rows=st.perPhase.map((p,i)=>({i,...p})).filter(p=>p.n>0)
+  .sort((a,b)=>(b.clear/Math.max(b.n,1))-(a.clear/Math.max(a.n,1))||b.n-a.n)
+  .map(p=>`<li><span>${PHASES[p.i].name}</span><span class="track" aria-hidden="true"><i style="width:${Math.round(p.clear/p.n*100)}%"></i></span><span>晴れ ${p.clear}/${p.n}日</span></li>`).join("");
+ const enough=st.perPhase.map((p,i)=>({i,...p})).filter(p=>p.n>=3);
+ let insight;
+ if(enough.length){
+  const best=enough.slice().sort((a,b)=>((b.clear+1)/(b.n+3))-((a.clear+1)/(a.n+3)))[0];
+  insight=`3日以上記録のある姿では、${PHASES[best.i].name}がいちばん晴れに恵まれています（${best.n}日中${best.clear}日）。`;
+ }else{
+  insight="同じ姿で3日ぶん空を記録すると、姿ごとの晴れやすさの目安が出ます。";
+ }
+ box.innerHTML=`<h3>空の集計</h3>
+  <div class="skybar" role="img" aria-label="空の割合 ${SKIES.map((n,i)=>n+pct(st.counts[i])+"%").join("、")}">${bar}</div>
+  <p class="skylegend">${legend}</p>
+  <p class="legend">記録した${st.total}日のうち、空を残したのは${st.withSky}日。${insight}</p>
+  <ul class="phasesky" aria-label="姿ごとの晴れの日">${rows}</ul>`;
+}
 function renderRecord(){
  const got=new Set(Object.values(seen));
  $("phases").innerHTML=PHASES.map((p,i)=>{
@@ -388,6 +440,7 @@ function renderRecord(){
   b.addEventListener("click",()=>{const[y,m,d]=b.dataset.date.split("-").map(Number);selected=noon(new Date(y,m-1,d));viewY=y;viewM=m-1;render();window.scrollTo({top:0,behavior:"smooth"});});
  }
  renderNextPhase(got);
+ renderSkyStats();
 }
 function nextPhaseDate(i,from){ // date >= from closest to the exact phase age, so 満月/新月 agree with the next-event dates
  const rep=(i/8)*SYNODIC;let best=null,bestDiff=1e9;
